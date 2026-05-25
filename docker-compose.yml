@@ -1,0 +1,97 @@
+services:
+
+  # LLM-сервер
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "11434:11434"
+
+  # Загрузка моделей Ollama
+  ollama-init:
+    image: ollama/ollama:latest
+    restart: "no"
+    volumes:
+      - ollama_models:/root/.ollama
+    env_file: .env
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: >
+      sh -c "
+        echo 'Ожидание Ollama...' &&
+        until ollama list > /dev/null 2>&1; do
+          sleep 5
+        done &&
+        echo 'Ollama готова, загружаем модели...' &&
+        ollama pull ${LLM_MODEL:-qwen3.5:4b} &&
+        ollama pull nomic-embed-text &&
+        echo 'Модели загружены'
+      "
+    depends_on:
+      ollama:
+        condition: service_started
+
+  # RAG + LLM API
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "10000:10000"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - LLM_MODEL=${LLM_MODEL:-qwen3.5:4b}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    volumes:
+      - chroma_db:/app/rag/knowledge_base/chroma_db
+      - reports_db:/app/rag/knowledge_base
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+
+  # Фронтенд (nginx)
+  frontend:
+    build:
+      context: .
+      dockerfile: services/frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - /mnt/hdd/diploma/dataset:/usr/share/nginx/html/dataset:ro
+      # Источники изображений — нужны чтобы nginx мог разрешить симлинки из dataset/images/
+      - /mnt/hdd/diploma/vinbigdata-chest-xray/train_png:/mnt/hdd/diploma/vinbigdata-chest-xray/train_png:ro
+      - /mnt/hdd/diploma/rsna-pneumonia-detection-challenge/stage_2_train_png:/mnt/hdd/diploma/rsna-pneumonia-detection-challenge/stage_2_train_png:ro
+      - /mnt/hdd/diploma/NIH Chest X-rays:/mnt/hdd/diploma/NIH Chest X-rays:ro
+      - /mnt/hdd/diploma/preprocessing/chestxdet10/train_images:/mnt/hdd/diploma/preprocessing/chestxdet10/train_images:ro
+    depends_on:
+      - api
+
+  # Детектор
+  # MODEL_TYPE: yolo | ensemble | detr (EVA-X-S + RT-DETR, дефолт)
+  # MODEL_PATH: путь к весам внутри контейнера
+  detector:
+    build:
+      context: .
+      dockerfile: services/detector/Dockerfile
+    restart: unless-stopped
+    environment:
+      - MODEL_TYPE=${MODEL_TYPE:-detr}
+      - MODEL_PATH=${MODEL_PATH:-/app/models/eva_rtdetr/best.pth}
+      - CONF_THRESH=${CONF_THRESH:-0.25}
+    volumes:
+      - ./models:/app/models:ro
+      - ${EVAX_RTDETR_DIR}:/app/models/eva_rtdetr:ro
+    ports:
+      - "8001:8001"
+
+volumes:
+  ollama_models:
+  chroma_db:
+  reports_db:

@@ -1,0 +1,11 @@
+.env
+.env.example
+.DS_Store
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.pt
+*.pth
+faiss_index/

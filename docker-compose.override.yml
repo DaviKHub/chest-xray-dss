@@ -1,0 +1,59 @@
+ 
+# Оверрайд: правки поверх образов без пересборки.
+# Откат — удалить этот файл и выполнить `docker compose up -d`.
+services:
+  detector:
+    image: diploma-detector:gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      - MODEL_TYPE=${MODEL_TYPE:-detr}
+      - MODEL_PATH_2=${MODEL_PATH_2:-/app/models/best.pt}
+      - ENSEMBLE_WEIGHTS=${ENSEMBLE_WEIGHTS:-2,1}
+      - CONF_STEP=${CONF_STEP:-0.05}
+      - CONF_FLOOR=${CONF_FLOOR:-0.02}
+      - IOU=${IOU:-0.3}
+      - MAX_DET=${MAX_DET:-20}
+      - GATE_MODEL=${GATE_MODEL:-/app/models/xray_gate.pt}
+      - GATE_THRESH=${GATE_THRESH:-0.998}
+    volumes:
+      - ./overrides/detector_main.py:/app/main.py:ro
+
+  frontend:
+    volumes:
+      - ./overrides/index.html:/usr/share/nginx/html/index.html:ro
+      - ./overrides/app.js:/usr/share/nginx/html/assets/js/app.js:ro
+      - ./overrides/scriptdesign.js:/usr/share/nginx/html/assets/js/scriptdesign.js:ro
+      - ./overrides/default.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # Держим LLM постоянно в VRAM (P100) и даём время на холодную загрузку
+  ollama:
+    environment:
+      - OLLAMA_KEEP_ALIVE=-1
+      - OLLAMA_LOAD_TIMEOUT=20m
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_VULKAN=false
+
+  # Одноразовая инициализация: тянет LLM-модель и эмбеддер в Ollama.
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    entrypoint:
+      - sh
+      - -c
+      - >
+        echo 'Ожидание Ollama...' &&
+        until ollama list > /dev/null 2>&1; do sleep 5; done &&
+        echo 'Ollama готова, загружаем модели...' &&
+        ollama pull qwen2.5:14b &&
+        ollama pull nomic-embed-text &&
+        echo 'Модели загружены'
+    restart: "no"
