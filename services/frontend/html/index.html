@@ -1,0 +1,225 @@
+ 
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Система диагностики лёгочных патологий</title>
+  <link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+  <div class="container">
+    <!-- [DESIGN] Шапка — заголовок и подзаголовок -->
+    <header>
+      <h1>Диагностика лёгочных патологий</h1>
+      <p class="subtitle">Система поддержки принятия решений &middot; КубГУ</p>
+    </header>
+
+    <main>
+      <!-- [DESIGN] Левая панель — загрузка, снимок, патологии -->
+      <section class="panel input-panel">
+        <h2>Результаты детекции</h2>
+
+        <!-- [DESIGN] Зона загрузки рентгенограммы -->
+        <div class="upload-zone" id="uploadZone">
+          <input type="file" id="imageInput" accept=".png,.jpg,.jpeg,.dcm,.dicom" hidden />
+          <div class="upload-zone-inner">
+            <div class="upload-zone-icon-wrap" aria-hidden="true">
+              <svg class="upload-zone-icon" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect x="6" y="10" width="36" height="28" rx="4" stroke="currentColor" stroke-width="2"/>
+                <path d="M16 28l6-6 4 4 6-8 6 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="18" cy="18" r="2.5" fill="currentColor"/>
+                <path class="upload-arrow" d="M24 34v10M19 39l5-5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <p class="upload-zone-title">Перетащите рентгенограмму сюда</p>
+            <p class="upload-zone-sub">
+              или <button type="button" class="upload-link-btn" id="uploadLinkBtn">выберите файл</button> на компьютере
+            </p>
+            <span class="upload-zone-formats">PNG · JPEG · DICOM</span>
+          </div>
+          <div class="upload-status" id="uploadStatus"></div>
+        </div>
+
+        <div class="canvas-wrap">
+          <div class="canvas-topbar hidden" id="canvasTopbar">
+            <button type="button" class="new-exam-btn" id="newExamBtn" aria-label="Новый осмотр">
+              <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
+                <path d="M11 6.5A4.5 4.5 0 1 1 6.5 2a4.47 4.47 0 0 1 3.12 1.26" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                <path d="M9 1l.62 2.26L7.36 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              Новый осмотр
+            </button>
+            <button type="button" class="expand-btn" id="openViewerBtn" title="На весь экран" aria-label="Открыть снимок на весь экран">
+              <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
+                <path d="M1 4.5V1h3.5M8.5 1H12v3.5M12 8.5V12H8.5M4.5 12H1V8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              На весь экран
+            </button>
+          </div>
+          <canvas id="xrayCanvas"></canvas>
+        </div>
+
+        <div class="detections-editor">
+          <div class="detections-toolbar">
+            <h3 class="detections-title">Патологии</h3>
+            <!-- [DESIGN] Кнопка ручного добавления убрана: патологии формирует только детектор -->
+          </div>
+          <div class="detections-columns" aria-hidden="true">
+            <span class="det-col-name">Патология</span>
+            <span class="det-col-conf"></span>
+            <span class="det-col-action"></span>
+          </div>
+          <div id="detectionsList" class="detections-list"></div>
+        </div>
+
+        <!-- [DESIGN] Кнопка и галочки в одну строку -->
+        <div class="actions actions-row">
+          <button type="button" class="primary-btn" id="generateBtn">Сформировать заключение</button>
+          <div class="actions-options">
+            <label class="checkbox-label hidden">
+              <input type="checkbox" id="refineCheck" />
+              Уточнить через Claude
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Правая панель: результат -->
+      <section class="panel result-panel">
+        <h2>Клиническое заключение</h2>
+
+        <!-- [DESIGN] Анимированный спиннер загрузки -->
+        <div id="spinner" class="spinner hidden">
+          <div class="spinner-ring" aria-hidden="true"></div>
+          <span>Генерирую заключение…</span>
+        </div>
+
+        <!-- [DESIGN] Пустое состояние до первого отчёта -->
+        <div id="reportEmpty" class="report-empty">
+          <div class="report-empty-icon" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="7" y="4" width="22" height="28" rx="3" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M12 12h12M12 17h12M12 22h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <p class="report-empty-title">Здесь появится клиническое заключение</p>
+          <span class="report-empty-hint">Загрузите снимок и нажмите «Сформировать заключение»</span>
+        </div>
+
+        <div
+          id="reportText"
+          class="report-text hidden"
+          contenteditable="false"
+          spellcheck="false"
+        ></div>
+
+        <div class="report-actions-row">
+          <div id="refinedBadge" class="refined-badge hidden">Уточнено Claude</div>
+          <button type="button" class="copy-btn hidden" id="copyBtn" title="Копировать заключение">Копировать</button>
+          <button type="button" class="copy-btn hidden" id="exportPdfBtn" title="Распечатать или сохранить как PDF">Печать / PDF</button>
+          <button class="edit-btn hidden" id="editBtn">Редактировать</button>
+        </div>
+
+        <!-- [DESIGN] Сворачиваемый блок черновика -->
+        <div id="draftBlock" class="draft collapsible hidden">
+          <button type="button" class="collapsible-trigger" id="draftToggle" aria-expanded="false">
+            <span>Черновик (до уточнения)</span>
+            <span class="collapsible-chevron" aria-hidden="true">▼</span>
+          </button>
+          <div id="draftCollapse" class="collapsible-body collapsed">
+            <div id="draftText" class="report-text draft-text"></div>
+          </div>
+        </div>
+
+        <div id="saveNotice" class="save-notice hidden"></div>
+        <div id="editNotice" class="save-notice hidden"></div>
+
+        <!-- [DESIGN] Сворачиваемый блок оценки качества -->
+        <div id="evaluationBlock" class="evaluation collapsible hidden">
+          <button type="button" class="collapsible-trigger" id="evaluationToggle" aria-expanded="true">
+            <span>Оценка качества (Claude API)</span>
+            <span class="collapsible-chevron" aria-hidden="true">▼</span>
+          </button>
+          <div id="evaluationCollapse" class="collapsible-body">
+            <div id="evaluationContent"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- [DESIGN] Похожие случаи — одна секция на всю ширину (исправлен дубликат id) -->
+    <section id="neighborsBlock" class="neighbors hidden">
+      <h2>Похожие случаи из базы знаний</h2>
+      <div id="neighborsContent" class="neighbors-grid"></div>
+    </section>
+  </div>
+
+  <!-- [DESIGN] modal-animate — плавное появление окна (scriptdesign.js + style.css) -->
+  <div id="caseModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal modal-animate">
+      <div class="modal-header">
+        <span id="modalTitle" class="modal-title"></span>
+        <button class="modal-close" id="modalClose" aria-label="Закрыть">&times;</button>
+      </div>
+      <img id="modalImage" class="modal-image hidden" alt="Рентгенограмма" />
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Модальное окно редактирования отчёта -->
+  <div id="editModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal modal-edit modal-animate">
+      <div class="modal-header">
+        <span class="modal-title">Редактирование заключения</span>
+        <button class="modal-close" id="editModalClose" aria-label="Закрыть">&times;</button>
+      </div>
+      <div id="editModalBody" class="modal-body modal-body-edit" contenteditable="true" spellcheck="true"></div>
+      <div class="modal-footer">
+        <label class="checkbox-label">
+          <input type="checkbox" id="attachImageCheck" />
+          Прикрепить снимок к отчёту
+        </label>
+        <button class="primary-btn" id="editSaveBtn">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen viewer modal -->
+  <div id="viewerModal" class="viewer-overlay hidden" role="dialog" aria-modal="true" aria-label="Просмотр рентгенограммы">
+    <div class="viewer">
+      <div class="viewer-toolbar">
+        <div class="viewer-toolbar-left">
+          <span class="viewer-zoom-label" id="viewerZoomLabel">100%</span>
+          <span class="viewer-hint">Колёсико — масштаб · Перетащить — панорама</span>
+        </div>
+        <div class="viewer-toolbar-right">
+          <button type="button" class="viewer-action-btn" id="viewerResetZoom">1:1</button>
+          <button type="button" class="viewer-action-btn viewer-edit-btn-toggle" id="viewerEditToggle">Редактировать</button>
+          <button type="button" class="viewer-close-btn" id="viewerClose" aria-label="Закрыть">✕</button>
+        </div>
+      </div>
+      <div class="viewer-body">
+        <div class="viewer-canvas-wrap" id="viewerCanvasWrap">
+          <canvas id="viewerCanvas"></canvas>
+        </div>
+        <aside class="viewer-edit-panel hidden" id="viewerEditPanel">
+          <div class="vep-header">
+            Аннотации
+            <p class="vep-hint">Кликните на патологию на снимке чтобы выбрать</p>
+          </div>
+          <div class="vep-list" id="vepList"></div>
+          <div class="vep-footer">
+            <button type="button" class="vep-draw-btn" id="vepDrawBtn">+ Нарисовать bbox</button>
+            <button type="button" class="vep-save-btn" id="vepSaveBtn">Применить</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/js/app.js"></script>
+  <!-- [DESIGN] Слой оформления и кликабельности — подключается после основной логики -->
+  <script src="/assets/js/scriptdesign.js"></script>
+</body>
+</html>
